@@ -497,16 +497,15 @@ function Settings() {
           {addStep && addStep !== 'choose' && (
             <Button
               variant="link"
-              className="p-0 me-2 d-flex align-items-center"
-              style={{ color: 'var(--text-secondary)' }}
+              className="me-3 d-flex align-items-center text-decoration-none"
+              style={{ color: 'var(--text-secondary)', fontWeight: 600, padding: '4px 10px 4px 4px', marginLeft: -4, gap: 4 }}
               disabled={simplefinBusy}
               onClick={() => setAddStep('choose')}
-              aria-label="Back"
-              title="Back"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16">
-                <path fillRule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0" />
+              <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
               </svg>
+              Back
             </Button>
           )}
           <Modal.Title>
