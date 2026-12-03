@@ -74,6 +74,12 @@ function formatMessage(eventType, vars) {
       return vars.message;
     case 'item_login_required':
       return `⚠️ ${escapeDiscordMarkdown(vars.institution)} needs to be re-authorized. Please visit: [[RE-AUTH]](<${vars.settings_link}>) to reauthorize it`;
+    case 'simplefin_banks_available': {
+      const banks = vars.banks.map(escapeDiscordMarkdown).join(', ');
+      return linkedTitleMessage(`🏦 New ${vars.banks.length === 1 ? 'bank' : 'banks'} available through SimpleFIN: ${banks}. `
+        + 'Choose whether to import them in Settings > Add Institution > SimpleFIN', vars.settings_link);
+    }
+
     case 'item_login_repaired':
       return `✅ ${escapeDiscordMarkdown(vars.institution)} login repaired`;
     case 'rule_matched':

@@ -129,11 +129,14 @@ export const connectSimplefin = (setupToken) =>
   request('/connectors/simplefin/connections', { method: 'POST', body: JSON.stringify({ setup_token: setupToken }) });
 export const syncSimplefin = () => request('/connectors/simplefin/sync', { method: 'POST' });
 export const getSimplefinPending = () => request('/connectors/simplefin/pending');
-export const reviewSimplefinPending = (credentialId, importConnIds, ignoreConnIds) =>
-  request('/connectors/simplefin/pending/review', {
+export const getSimplefinBanks = () => request('/connectors/simplefin/banks');
+export const chooseSimplefinBanks = (credentialId, importConnIds, skipConnIds) =>
+  request('/connectors/simplefin/banks/choose', {
     method: 'POST',
-    body: JSON.stringify({ credential_id: credentialId, import: importConnIds, ignore: ignoreConnIds }),
+    body: JSON.stringify({ credential_id: credentialId, import: importConnIds, skip: skipConnIds }),
   });
+export const disconnectSimplefin = (credentialId, deleteTransactions) =>
+  request(`/connectors/simplefin/connections/${credentialId}?delete_transactions=${deleteTransactions ? 'true' : 'false'}`, { method: 'DELETE' });
 export const checkPossibleDuplicates = (institutionName, accounts) =>
   request('/institutions/possible-duplicates', { method: 'POST', body: JSON.stringify({ institution_name: institutionName, accounts }) });
 

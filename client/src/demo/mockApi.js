@@ -558,7 +558,9 @@ route('POST', '/connectors/plaid/institutions', disabled);
 route('POST', '/connectors/simplefin/connections', disabled);
 route('POST', '/connectors/simplefin/sync', disabled);
 route('GET', '/connectors/simplefin/pending', () => []);
-route('POST', '/connectors/simplefin/pending/review', disabled);
+route('GET', '/connectors/simplefin/banks', () => []);
+route('POST', '/connectors/simplefin/banks/choose', disabled);
+route('DELETE', '/connectors/simplefin/connections/:id', disabled);
 route('POST', '/institutions/possible-duplicates', () => ({ duplicates: [] }));
 route('GET', '/institutions/:id/account-diff', disabled);
 

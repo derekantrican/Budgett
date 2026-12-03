@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, Button, Form, Modal } from 'react-bootstrap';
+import { Card, Button, Form, Modal, Spinner } from 'react-bootstrap';
 import { NavLink } from 'react-router-dom';
 import { usePlaidLink } from 'react-plaid-link';
-import { getPlaidLinkToken, exchangePlaidToken, connectSimplefin, syncSimplefin, getSimplefinPending, reviewSimplefinPending,
+import { getPlaidLinkToken, exchangePlaidToken, connectSimplefin, syncSimplefin, getSimplefinPending, getSimplefinBanks, chooseSimplefinBanks, disconnectSimplefin,
   checkPossibleDuplicates, getInstitutions, getSettings, updateSettings, updateInstitution, updateAccount, deleteInstitution, getAccountDiff, removeAccountsApi, rescanExtensions } from '../services/api';
 import { useLiveUpdates } from '../services/liveUpdates';
 import { IS_DEMO } from '../demo/isDemo';
@@ -54,13 +54,17 @@ function Settings() {
   const [removeAccountsInstitutionId, setRemoveAccountsInstitutionId] = useState(null);
   const [removeAccountsTxnAction, setRemoveAccountsTxnAction] = useState('keep');
 
-  // Add Institution dialog: null (closed) | 'choose' (pick a provider) | 'simplefin' (setup token)
-  // | 'simplefin-review' (pick which SimpleFIN banks to import)
+  // Add Institution dialog: null (closed) | 'choose' (pick a provider) | 'simplefin-loading'
+  // | 'simplefin-setup' (first-time setup token) | 'simplefin-banks' (the banks in SimpleFIN Bridge)
   const [addStep, setAddStep] = useState(null);
-  // SimpleFIN banks held for review (all of them right after connecting; later, new ones that look
-  // already linked), and which of them are ticked for import, keyed `${credential_id}:${conn_id}`
+  // SimpleFIN banks seen but not yet imported or skipped (for the banner)
   const [simplefinPending, setSimplefinPending] = useState([]);
-  const [reviewChoices, setReviewChoices] = useState({});
+  // GET /connectors/simplefin/banks: [{ id, error, banks: [{ conn_id, name, status, accounts, duplicates }] }],
+  // and which not-yet-imported banks are ticked, keyed `${credential id}:${conn_id}`
+  const [simplefinConnections, setSimplefinConnections] = useState([]);
+  const [bankChoices, setBankChoices] = useState({});
+  // Disconnect SimpleFIN confirmation: null | { deleteTransactions }
+  const [simplefinDisconnect, setSimplefinDisconnect] = useState(null);
   // Plaid Link finished for accounts that look already linked: { publicToken, metadata, duplicates }
   const [plaidDuplicates, setPlaidDuplicates] = useState(null);
   const [simplefinToken, setSimplefinToken] = useState('');
@@ -249,33 +253,71 @@ function Settings() {
     loadInstitutions();
   };
 
-  const openSimplefinReview = (pending) => {
-    setSimplefinPending(pending);
-    // Tick everything except banks that look already linked
-    setReviewChoices(Object.fromEntries(pending.map(p => [`${p.credential_id}:${p.conn_id}`, p.duplicates.length === 0])));
-    setSimplefinMessage(null);
-    setAddStep('simplefin-review');
+  const showSimplefinBanks = (connections) => {
+    setSimplefinConnections(connections);
+    // Tick new banks, except ones that look already linked; skipped ones stay unticked
+    setBankChoices(Object.fromEntries(connections.flatMap(c => c.banks
+      .filter(b => b.status !== 'imported')
+      .map(b => [`${c.id}:${b.conn_id}`, b.status === 'pending' && b.duplicates.length === 0]))));
+    setAddStep('simplefin-banks');
   };
 
-  const handleReviewSimplefin = async () => {
+  // Add Institution > SimpleFIN: straight to the bank list once SimpleFIN is set up
+  const openSimplefin = async () => {
+    setSimplefinMessage(null);
+    setAddStep('simplefin-loading');
+    try {
+      const connections = await getSimplefinBanks();
+      if (connections.length === 0) {
+        setAddStep('simplefin-setup');
+      }
+      else {
+        showSimplefinBanks(connections);
+      }
+    }
+    catch (err) {
+      setSimplefinMessage({ variant: 'danger', text: err.message });
+      setAddStep('simplefin-setup');
+    }
+  };
+
+  const handleChooseSimplefinBanks = async () => {
     setSimplefinBusy(true);
     setSimplefinMessage(null);
     try {
-      const byCredential = new Map();
-      for (const p of simplefinPending) {
-        const choice = byCredential.get(p.credential_id) || { import: [], ignore: [] };
-        (reviewChoices[`${p.credential_id}:${p.conn_id}`] ? choice.import : choice.ignore).push(p.conn_id);
-        byCredential.set(p.credential_id, choice);
-      }
-
-      for (const [credentialId, choice] of byCredential) {
-        await reviewSimplefinPending(credentialId, choice.import, choice.ignore);
+      for (const connection of simplefinConnections) {
+        const choosable = connection.banks.filter(b => b.status !== 'imported');
+        const importConnIds = choosable.filter(b => bankChoices[`${connection.id}:${b.conn_id}`]).map(b => b.conn_id);
+        // New banks left unticked are skipped, so they stop showing as waiting
+        const skipConnIds = choosable.filter(b => b.status === 'pending' && !bankChoices[`${connection.id}:${b.conn_id}`]).map(b => b.conn_id);
+        if (importConnIds.length > 0 || skipConnIds.length > 0) {
+          await chooseSimplefinBanks(connection.id, importConnIds, skipConnIds);
+        }
       }
 
       setAddStep(null);
     }
     catch (err) {
       setSimplefinMessage({ variant: 'danger', text: err.message });
+    }
+    finally {
+      setSimplefinBusy(false);
+      loadInstitutions();
+    }
+  };
+
+  const handleDisconnectSimplefin = async () => {
+    setSimplefinBusy(true);
+    try {
+      for (const connection of simplefinConnections) {
+        await disconnectSimplefin(connection.id, simplefinDisconnect.deleteTransactions);
+      }
+
+      setSimplefinDisconnect(null);
+      setAddStep(null);
+    }
+    catch (err) {
+      alert(err.message);
     }
     finally {
       setSimplefinBusy(false);
@@ -290,15 +332,7 @@ function Settings() {
       const result = await connectSimplefin(simplefinToken.trim());
       setSimplefinToken('');
       loadInstitutions();
-      if (result.warning) {
-        setSimplefinMessage({ variant: 'warning', text: result.warning });
-      }
-      else if (result.pending.length > 0) {
-        openSimplefinReview(result.pending);
-      }
-      else {
-        setSimplefinMessage({ variant: 'warning', text: 'Connected, but SimpleFIN Bridge has no banks linked yet. Link some in Bridge; they\'ll be imported on the next sync.' });
-      }
+      showSimplefinBanks(result.connections);
     }
     catch (err) {
       setSimplefinMessage({ variant: 'danger', text: err.message });
@@ -437,14 +471,14 @@ function Settings() {
         </Card>
       </div>
 
-      {simplefinPending.length > 0 && addStep !== 'simplefin-review' && (
-        <div className="alert alert-warning d-flex align-items-center justify-content-between" style={{ fontSize: '0.9em', gap: 12 }}>
+      {simplefinPending.length > 0 && !addStep && (
+        <div className="alert alert-info d-flex align-items-center justify-content-between" style={{ fontSize: '0.9em', gap: 12 }}>
           <span>
-            SimpleFIN has {simplefinPending.length === 1 ? 'a bank' : `${simplefinPending.length} banks`} waiting for review
-            ({simplefinPending.map(p => p.name || p.conn_id).join(', ')}).
+            {simplefinPending.length === 1 ? 'A new bank is' : `${simplefinPending.length} new banks are`} available through
+            SimpleFIN ({simplefinPending.map(p => p.name || p.conn_id).join(', ')}). Nothing is imported until you choose.
             {simplefinPending.some(p => p.duplicates.length > 0) && ' Some look like accounts that are already linked.'}
           </span>
-          <Button size="sm" variant="warning" onClick={() => openSimplefinReview(simplefinPending)}>Review</Button>
+          <Button size="sm" variant="info" onClick={openSimplefin}>Choose</Button>
         </div>
       )}
 
@@ -457,11 +491,26 @@ function Settings() {
         </div>
       )}
 
-      {/* Add Institution Modal: pick a provider, then (SimpleFIN) paste a setup token */}
+      {/* Add Institution Modal: pick a provider; for SimpleFIN, the one-time setup or its bank list */}
       <Modal show={!!addStep} onHide={() => !simplefinBusy && setAddStep(null)} data-bs-theme="dark" centered>
         <Modal.Header closeButton>
+          {addStep && addStep !== 'choose' && (
+            <Button
+              variant="link"
+              className="p-0 me-2 d-flex align-items-center"
+              style={{ color: 'var(--text-secondary)' }}
+              disabled={simplefinBusy}
+              onClick={() => setAddStep('choose')}
+              aria-label="Back"
+              title="Back"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16">
+                <path fillRule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0" />
+              </svg>
+            </Button>
+          )}
           <Modal.Title>
-            {addStep === 'simplefin' ? 'Connect SimpleFIN' : addStep === 'simplefin-review' ? 'Choose SimpleFIN Banks' : 'Add Institution'}
+            {addStep === 'simplefin-setup' ? 'Connect SimpleFIN' : addStep === 'simplefin-banks' || addStep === 'simplefin-loading' ? 'SimpleFIN Banks' : 'Add Institution'}
           </Modal.Title>
         </Modal.Header>
         {addStep === 'choose' && (
@@ -479,7 +528,7 @@ function Settings() {
                 {
                   id: 'simplefin', label: 'SimpleFIN',
                   description: "Use the banks you've linked in SimpleFIN Bridge. Syncs about every 12 hours.",
-                  onChoose: () => setAddStep('simplefin'),
+                  onChoose: openSimplefin,
                 },
               ].map(provider => (
                 <div key={provider.id} className="view-type-card" onClick={provider.onChoose} title={`Connect with ${provider.label}`}>
@@ -492,12 +541,19 @@ function Settings() {
             </div>
           </Modal.Body>
         )}
-        {addStep === 'simplefin' && (<>
+        {addStep === 'simplefin-loading' && (
+          <Modal.Body className="text-center" style={{ padding: 40 }}>
+            <Spinner animation="border" variant="light" />
+            <div className="text-muted mt-2" style={{ fontSize: '0.9em' }}>Checking SimpleFIN Bridge for your banks...</div>
+          </Modal.Body>
+        )}
+        {addStep === 'simplefin-setup' && (<>
           <Modal.Body>
             <p style={{ fontSize: '0.9em' }}>
-              In <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a>, link
-              your banks and create a setup token, then paste it here. You'll then choose which of the banks you've linked
-              in Bridge to import; each becomes its own institution. A setup token works only once.
+              <strong>First-time setup.</strong> In{' '}
+              <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a>, link
+              your banks and create a setup token, then paste it here. You only need to do this once: Budgett remembers the
+              connection, and after this, Add Institution &gt; SimpleFIN goes straight to your banks.
             </p>
             <Form.Group>
               <Form.Label>Setup token</Form.Label>
@@ -514,42 +570,62 @@ function Settings() {
               <div className={`alert alert-${simplefinMessage.variant} mt-3 mb-0`} style={{ fontSize: '0.9em' }}>{simplefinMessage.text}</div>
             )}
           </Modal.Body>
-          <Modal.Footer className="d-flex justify-content-between">
-            <Button variant="link" className="px-0" disabled={simplefinBusy} onClick={() => setAddStep('choose')}>&larr; Back</Button>
-            <div>
-              <Button variant="secondary" className="me-2" disabled={simplefinBusy} onClick={() => setAddStep(null)}>Cancel</Button>
-              <Button variant="primary" disabled={simplefinBusy || !simplefinToken.trim()} onClick={handleConnectSimplefin}>
-                {simplefinBusy ? 'Connecting...' : 'Connect'}
-              </Button>
-            </div>
+          <Modal.Footer>
+            <Button variant="secondary" className="me-2" disabled={simplefinBusy} onClick={() => setAddStep(null)}>Cancel</Button>
+            <Button variant="primary" disabled={simplefinBusy || !simplefinToken.trim()} onClick={handleConnectSimplefin}>
+              {simplefinBusy ? 'Connecting...' : 'Connect'}
+            </Button>
           </Modal.Footer>
         </>)}
-        {addStep === 'simplefin-review' && (<>
-          <Modal.Body>
-            <p style={{ fontSize: '0.9em' }}>
-              Choose which banks to import. A bank that's already linked (for example through Plaid) would have every
-              transaction imported twice, so those are unticked. Unticked banks are skipped for good; to add one later,
-              connect SimpleFIN again with a new setup token.
-            </p>
-            {simplefinPending.map(p => {
-              const key = `${p.credential_id}:${p.conn_id}`;
-              return (
-                <div key={key} className="mb-3 p-2" style={{ border: '1px solid var(--border)', borderRadius: 6 }}>
-                  <Form.Check
-                    type="checkbox"
-                    id={`sf-review-${key}`}
-                    checked={!!reviewChoices[key]}
-                    onChange={(e) => setReviewChoices({ ...reviewChoices, [key]: e.target.checked })}
-                    label={<strong>{p.name || p.conn_id}</strong>}
-                  />
-                  <div className="text-muted" style={{ fontSize: '0.85em', marginLeft: 24 }}>
-                    {p.accounts.map(a => a.name).join(', ') || 'No accounts'}
+        {addStep === 'simplefin-banks' && (() => {
+          const selectedCount = Object.values(bankChoices).filter(Boolean).length;
+          const newCount = simplefinConnections.flatMap(c => c.banks).filter(b => b.status === 'pending').length;
+          const allBanks = simplefinConnections.flatMap(c => c.banks);
+          return (<>
+            <Modal.Body>
+              <p style={{ fontSize: '0.9em' }}>
+                These are the banks linked in{' '}
+                <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a>.
+                Choose which to import; each becomes its own institution. A bank that's already linked (for example through
+                Plaid) would have every transaction imported twice, so those start unticked.
+              </p>
+              {simplefinConnections.filter(c => c.error).map(c => (
+                <div key={c.id} className="alert alert-warning" style={{ fontSize: '0.85em' }}>
+                  Couldn't reach SimpleFIN Bridge ({c.error}), so this list may be out of date.
+                </div>
+              ))}
+              {allBanks.length === 0 && (
+                <p className="text-muted" style={{ fontSize: '0.9em' }}>
+                  No banks are linked in SimpleFIN Bridge yet. Link them there, then come back here. Budgett also checks about
+                  every 12 hours and will notify you when new banks show up; it won't import them until you choose.
+                </p>
+              )}
+              {simplefinConnections.flatMap(c => c.banks.map(b => ({ ...b, key: `${c.id}:${b.conn_id}` }))).map(b => (
+                <div key={b.key} className="mb-3 p-2" style={{ border: '1px solid var(--border)', borderRadius: 6 }}>
+                  <div className="d-flex align-items-center justify-content-between" style={{ gap: 8 }}>
+                    {b.status === 'imported' ? (
+                      <strong>{b.name}</strong>
+                    ) : (
+                      <Form.Check
+                        type="checkbox"
+                        id={`sf-bank-${b.key}`}
+                        checked={!!bankChoices[b.key]}
+                        onChange={(e) => setBankChoices({ ...bankChoices, [b.key]: e.target.checked })}
+                        label={<strong>{b.name}</strong>}
+                      />
+                    )}
+                    <span className={`badge ${b.status === 'imported' ? 'bg-success' : b.status === 'pending' ? 'bg-info' : 'bg-secondary'}`}>
+                      {b.status === 'imported' ? 'Imported' : b.status === 'pending' ? 'New' : 'Skipped'}
+                    </span>
                   </div>
-                  {p.duplicates.length > 0 && (
+                  <div className="text-muted" style={{ fontSize: '0.85em', marginLeft: b.status === 'imported' ? 0 : 24 }}>
+                    {b.accounts.map(a => a.name).join(', ') || 'No accounts'}
+                  </div>
+                  {b.duplicates.length > 0 && (
                     <div className="alert alert-warning mt-2 mb-0 py-1 px-2" style={{ fontSize: '0.85em' }}>
                       Looks already linked:
                       <ul className="mb-0 ps-3">
-                        {p.duplicates.map(d => (
+                        {b.duplicates.map(d => (
                           <li key={d.account.name}>
                             {d.account.name} &rarr; {d.matches.map(m => `${m.institution_name} ${m.account_name} (${PROVIDER_LOGOS[m.provider]?.label || m.provider}; ${m.reasons.join(', ')})`).join('; ')}
                           </li>
@@ -558,19 +634,61 @@ function Settings() {
                     </div>
                   )}
                 </div>
-              );
-            })}
-            {simplefinMessage && (
-              <div className={`alert alert-${simplefinMessage.variant} mt-3 mb-0`} style={{ fontSize: '0.9em' }}>{simplefinMessage.text}</div>
-            )}
-          </Modal.Body>
-          <Modal.Footer>
-            <Button variant="secondary" className="me-2" disabled={simplefinBusy} onClick={() => setAddStep(null)}>Decide later</Button>
-            <Button variant="primary" disabled={simplefinBusy} onClick={handleReviewSimplefin}>
-              {simplefinBusy ? 'Importing...' : `Import ${Object.values(reviewChoices).filter(Boolean).length} selected`}
-            </Button>
-          </Modal.Footer>
-        </>)}
+              ))}
+              {simplefinMessage && (
+                <div className={`alert alert-${simplefinMessage.variant} mt-3 mb-0`} style={{ fontSize: '0.9em' }}>{simplefinMessage.text}</div>
+              )}
+            </Modal.Body>
+            <Modal.Footer className="d-flex justify-content-between">
+              <Button variant="outline-danger" size="sm" disabled={simplefinBusy} onClick={() => setSimplefinDisconnect({ deleteTransactions: false })}>
+                Disconnect SimpleFIN
+              </Button>
+              <div>
+                <Button variant="secondary" className="me-2" disabled={simplefinBusy} onClick={() => setAddStep(null)}>Close</Button>
+                <Button variant="primary" disabled={simplefinBusy || (selectedCount === 0 && newCount === 0)} onClick={handleChooseSimplefinBanks}>
+                  {simplefinBusy ? 'Saving...' : selectedCount > 0 ? `Import ${selectedCount} selected` : newCount > 0 ? `Skip ${newCount} new` : 'Import'}
+                </Button>
+              </div>
+            </Modal.Footer>
+          </>);
+        })()}
+      </Modal>
+
+      {/* Disconnect SimpleFIN */}
+      <Modal show={!!simplefinDisconnect} onHide={() => !simplefinBusy && setSimplefinDisconnect(null)} data-bs-theme="dark" centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Disconnect SimpleFIN</Modal.Title>
+        </Modal.Header>
+        <Modal.Body style={{ fontSize: '0.9em' }}>
+          {(() => {
+            const imported = simplefinConnections.flatMap(c => c.banks).filter(b => b.status === 'imported');
+            return (<>
+              <p>
+                Budgett will forget its SimpleFIN connection
+                {imported.length > 0 ? ` and remove ${imported.length === 1 ? 'the bank' : `the ${imported.length} banks`} imported through it (${imported.map(b => b.name).join(', ')})` : ''}.
+                Connecting again later needs a new setup token.
+              </p>
+              {imported.length > 0 && (
+                <Form.Group className="mb-3">
+                  <Form.Check type="radio" id="sf-disconnect-keep" name="sf-disconnect-txns" label="Keep their transactions"
+                    checked={!simplefinDisconnect?.deleteTransactions} onChange={() => setSimplefinDisconnect({ deleteTransactions: false })} />
+                  <Form.Check type="radio" id="sf-disconnect-delete" name="sf-disconnect-txns" label="Delete their transactions"
+                    checked={!!simplefinDisconnect?.deleteTransactions} onChange={() => setSimplefinDisconnect({ deleteTransactions: true })} />
+                </Form.Group>
+              )}
+              <p className="mb-0 text-muted">
+                To stop SimpleFIN sharing your data with Budgett entirely, also remove Budgett&apos;s access in{' '}
+                <a href="https://bridge.simplefin.org" target="_blank" rel="noopener noreferrer">SimpleFIN Bridge</a>.
+              </p>
+            </>);
+          })()}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" disabled={simplefinBusy} onClick={() => setSimplefinDisconnect(null)}>Cancel</Button>
+          <Button variant="danger" disabled={simplefinBusy} onClick={handleDisconnectSimplefin}>
+            {simplefinBusy ? 'Disconnecting...' : 'Disconnect'}
+          </Button>
+        </Modal.Footer>
       </Modal>
 
       {/* Plaid Link finished for accounts that look already linked */}
@@ -720,8 +838,8 @@ function Settings() {
           Are you sure you want to delete <strong>{editInstitution?.display_name || editInstitution?.name}</strong> and all its accounts?
           {editInstitution?.provider === 'simplefin' && (
             <p className="mt-2 mb-0" style={{ fontSize: '0.9em', color: 'var(--text-secondary)' }}>
-              Budgett will stop importing this bank from SimpleFIN. If it's your last SimpleFIN bank, SimpleFIN is
-              disconnected and reconnecting needs a new setup token.
+              Budgett will stop importing this bank from SimpleFIN. You can import it again later from
+              Add Institution &gt; SimpleFIN.
             </p>
           )}
         </Modal.Body>

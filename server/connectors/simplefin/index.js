@@ -5,9 +5,9 @@
 // SimpleFIN Bridge. Each Bridge "connection" (conn_id) becomes one Budgett institution, with
 // external_id "<connector credential id>:<conn_id>". A single /accounts request serves all of a
 // credential's institutions; ./sync.js does that fan-out on a schedule.
-const { getConnectorCredentialById, getInstitutionsByConnectorCredential, deleteConnectorCredential,
-  updateConnectorCredentialSyncState } = require('../../db/queries');
+const { getConnectorCredentialById } = require('../../db/queries');
 const { parseJson } = require('../parseJson');
+const { readState, saveState, setDecision } = require('./state');
 const client = require('./client');
 
 const ID = 'simplefin';
@@ -174,26 +174,22 @@ module.exports = {
     return { loginRequired: false, code: err?.status ? String(err.status) : null, message: err?.message || String(err) };
   },
 
-  // SimpleFIN would recreate a deleted bank on the next poll, so remember it as ignored. Deleting
-  // a credential's last bank disconnects SimpleFIN entirely (the access URL is discarded; linking
-  // again needs a new setup token).
+  // SimpleFIN would recreate a deleted bank on the next poll, so mark it skipped (it can be
+  // imported again from Add Institution > SimpleFIN). The SimpleFIN connection itself stays,
+  // even with no banks left; disconnecting it is separate (./sync.js disconnect).
   afterInstitutionDeleted(institution) {
     const credential = institution.connector_credential_id && getConnectorCredentialById(institution.connector_credential_id);
     if (!credential) {
       return;
     }
 
-    // Keep the credential while other banks are still waiting for review
-    const state = parseJson(credential.sync_state_json, {});
-    if (getInstitutionsByConnectorCredential(credential.id).length === 0 && !(state.pendingConnections || []).length) {
-      deleteConnectorCredential(credential.id);
-      balanceCache.delete(credential.id);
-      return;
-    }
+    const state = readState(credential);
+    setDecision(state, connIdOf(institution), 'skip', institution.name);
+    saveState(credential.id, state);
+  },
 
-    const ignored = new Set(state.ignoredConnIds || []);
-    ignored.add(connIdOf(institution));
-    updateConnectorCredentialSyncState(JSON.stringify({ ...state, ignoredConnIds: [...ignored] }), credential.id);
+  forgetCredential(credentialId) {
+    balanceCache.delete(credentialId);
   },
 
   // For ./sync.js and ./routes.js
