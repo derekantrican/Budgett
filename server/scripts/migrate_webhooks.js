@@ -4,21 +4,24 @@
 // Usage:
 //   node server/scripts/migrate_webhooks.js [webhookUrl] [--dry-run]
 //
-// If webhookUrl is omitted, uses `${WEBHOOK_URL}/api/webhook` from .env.
+// If webhookUrl is omitted, uses `<base URL>/api/webhook`, where the base URL is the Base URL setting
+// or else BASE_URL from .env (the same address Budgett gives Plaid when linking).
 
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 
 const { getInstitutionsByProvider } = require('../db/queries');
 const { plaidClient, accessTokenOf } = require('../connectors/plaid');
+const { getBaseUrl } = require('../helpers/baseUrl');
 
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
-  const webhookUrl = args.find(a => !a.startsWith('--')) || (process.env.WEBHOOK_URL ? `${process.env.WEBHOOK_URL}/api/webhook` : null);
+  const baseUrl = getBaseUrl({ fallback: null });
+  const webhookUrl = args.find(a => !a.startsWith('--')) || (baseUrl ? `${baseUrl}/api/webhook` : null);
 
   if (!webhookUrl) {
-    console.error('No webhook URL provided and WEBHOOK_URL is not set in .env.');
+    console.error('No webhook URL provided, and neither the Base URL setting nor BASE_URL in .env is set.');
     console.error('Usage: node server/scripts/migrate_webhooks.js [webhookUrl] [--dry-run]');
     process.exit(1);
   }

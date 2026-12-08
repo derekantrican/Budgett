@@ -98,7 +98,7 @@ cd client && npm run build && cd ..
 NODE_ENV=production node server/index.js
 ```
 
-This serves the built React app and the `/api/*` routes from a single Express process on one port (`5000`) — no separate client process to manage. Useful for deployment on a home server or Raspberry Pi behind a Cloudflare Tunnel: set `WEBHOOK_URL` in `.env` to your tunnel URL so Plaid can reach you.
+This serves the built React app and the `/api/*` routes from a single Express process on one port (`5000`) — no separate client process to manage. Useful for deployment on a home server or Raspberry Pi behind a Cloudflare Tunnel: set `BASE_URL` in `.env` to your tunnel URL so Plaid can reach you.
 
 A `Dockerfile` and `docker-compose.yml` are also provided if you'd rather run it in a container. See [docs/running.md](docs/running.md) for more detail on the development and production setups. To run it on Railway instead, see [docs/railway.md](docs/railway.md).
 

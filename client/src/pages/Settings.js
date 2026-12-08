@@ -146,7 +146,7 @@ function Settings() {
       setLinkToken(link_token);
     }
     catch (err) {
-      alert('Failed to create link token. Make sure PLAID credentials and WEBHOOK_URL are configured in .env.');
+      alert('Failed to create link token. Make sure the Plaid credentials are configured in .env.');
     }
   };
 

@@ -4,8 +4,8 @@
 // institutions once the user chooses to import them (see ./state.js).
 const { getConnectorCredentialById, getConnectorCredentialsByProvider, getInstitutionsByConnectorCredential,
   getInstitutionByExternalId, getInstitutionById, createInstitution, updateInstitutionStatus, deleteInstitution,
-  updateConnectorCredentialStatus, markConnectorCredentialSynced, deleteConnectorCredential,
-  getSetting } = require('../../db/queries');
+  updateConnectorCredentialStatus, markConnectorCredentialSynced, deleteConnectorCredential } = require('../../db/queries');
+const { getBaseUrl } = require('../../helpers/baseUrl');
 const { computeSnapshotWindow, planSnapshotWindow } = require('../../services/snapshot');
 const { ingestSnapshot } = require('../../services/sync');
 const { findLinkedDuplicates } = require('../../services/duplicates');
@@ -43,7 +43,7 @@ function accountsForConnection(data, connId) {
     .map(a => ({ name: a.name, currentBalance: a.balance == null || a.balance === '' ? null : Number(a.balance) }));
 }
 
-const settingsLink = () => `${getSetting('base_url') || 'http://localhost:3000'}/settings`;
+const settingsLink = () => `${getBaseUrl()}/settings`;
 const nameOf = (institution) => institution.display_name || institution.name || 'SimpleFIN bank';
 const institutionFor = (credentialId, connId) =>
   getInstitutionByExternalId(simplefin.id, simplefin.institutionExternalId(credentialId, connId));

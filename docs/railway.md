@@ -9,7 +9,7 @@ The **Deploy on Railway** button in the README creates your own copy of Budgett 
    - `PLAID_CLIENT_ID`, `PLAID_SECRET_SANDBOX`, `PLAID_SECRET_PRODUCTION`, `PLAID_ENV`: only if you use Plaid. Leave them blank if you only use SimpleFIN.
 2. **Wait for the first deploy to finish**, then open the service's public URL and sign in.
 3. **Replace the plaintext password.** `LOGIN_PASSWORD` is only there so the first deploy works. Until you replace it, Budgett logs an error on every start (in the Railway deploy logs and on Admin → Logs). Generate a hash from a clone of this repo with `cd server && npm run hash-password`, set it as `LOGIN_PASSWORD_HASH` on the **Variables** tab, and delete `LOGIN_PASSWORD`. When both are set, the hash wins.
-4. **Plaid only:** webhooks go to `WEBHOOK_URL`, which the template sets to the service's public Railway domain. If you add a custom domain later, update `WEBHOOK_URL` (or the base URL in Settings) to match.
+4. **Custom domain?** Plaid webhooks and links in notifications use `BASE_URL`, which the template sets to the service's public Railway domain. If you add a custom domain later, update `BASE_URL` (or the Base URL in Settings, which takes priority) to match.
 
 Login is **on** in this template, because a Railway service is reachable from the whole internet. Don't turn `REQUIRE_LOGIN` off.
 

@@ -1,7 +1,8 @@
 // Plaid-specific HTTP flows: Link token creation, public token exchange, and Plaid's webhook.
 const router = require('express').Router();
-const { getSetting, getInstitutionById, getInstitutionByExternalId, updateInstitutionStatus,
+const { getInstitutionById, getInstitutionByExternalId, updateInstitutionStatus,
   createWebhookPayload } = require('../../db/queries');
+const { getBaseUrl } = require('../../helpers/baseUrl');
 const { addInstitution } = require('../../services/institutions');
 const { syncInstitution } = require('../../services/sync');
 const { sendNotifications } = require('../../helpers/notifications');
@@ -14,7 +15,7 @@ const { plaidClient, accessTokenOf } = plaid;
 // With institution_id, creates an update-mode token to re-authenticate an existing institution.
 router.get('/link-token', async (req, res) => {
   try {
-    const baseUrl = getSetting('base_url') || process.env.WEBHOOK_URL;
+    const baseUrl = getBaseUrl({ fallback: null });
     const webhookUrl = baseUrl ? `${baseUrl}/api/webhook` : undefined;
     const institutionId = req.query.institution_id;
 
@@ -119,10 +120,9 @@ webhookRouter.post('/', async (req, res) => {
       else {
         updateInstitutionStatus('login_required', institution.id);
         logger.warn('item_login_required', `Item ${item_id} requires re-authentication`);
-        const baseUrl = getSetting('base_url') || 'http://localhost:3000';
         await sendNotifications('item_login_required', {
           institution: institution.display_name || institution.name,
-          settings_link: `${baseUrl}/settings`,
+          settings_link: `${getBaseUrl()}/settings`,
         });
       }
     }

@@ -10,7 +10,7 @@ const { getConnectorFor } = require('../connectors');
 const { updateInstitutionSyncState, markInstitutionSynced, createTransaction, getTransactionByExternalId,
   getTransactionByExternalPendingId, softRemoveTransaction, restoreTransaction,
   createLog, createSplit, getAllRules, updateTransactionFromPending,
-  updateTransactionProviderData, setTransactionPending, getAccountByExternalId, getSetting,
+  updateTransactionProviderData, setTransactionPending, getAccountByExternalId,
   findIncompleteMatches, linkIncompleteTransaction,
   findFuzzyPendingMatch, promotePendingToPosted, unlinkExternalId,
   createAccount, updateAccountBalance, updateInstitutionStatus } = require('../db/queries');
@@ -20,6 +20,7 @@ const { sendNotifications, escapeDiscordMarkdown } = require('../helpers/notific
 const { dispatchExtensionEvent } = require('./extensionLoader');
 const { broadcastChange } = require('../helpers/liveUpdates');
 const { formatAmount } = require('../helpers/format');
+const { getBaseUrl } = require('../helpers/baseUrl');
 const { evaluateMathExpression } = require('../helpers/mathExpression');
 
 const institutionLabel = (institution) =>
@@ -312,7 +313,7 @@ async function processAddedTransaction(txn, institution, io) {
   }
 
   // Build record link
-  const baseUrl = getSetting('base_url') || 'http://localhost:3000';
+  const baseUrl = getBaseUrl();
   const recordParams = new URLSearchParams({
     externalid: txn.externalId,
     date: txn.date,
