@@ -5,9 +5,6 @@ Budgett now has a generic connector framework (see `server/connectors/`) with Pl
 
 A statement importer (where you can export a bank statement and import it into Budgett) may also be helpful here to do it manually. Though, of course it would be annoying for users.
 
-## One-click deployment on Railway
-Offer a one-click "Deploy on Railway" template so users can run their own instance without having to host it on-prem themselves.
-
 ## Custom widget system
 This would allow us to integrate our "personal funds" and other ideas into the app without coding it in as a first-party feature forced upon all users.
 

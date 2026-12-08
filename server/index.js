@@ -10,7 +10,7 @@ const { init: initDb, startPeriodicCheckpoint } = require('./db/init');
 const { initQueries } = require('./db/queries');
 const { errorHandler } = require('./middleware/errorHandler');
 const { scanExtensions } = require('./services/extensionLoader');
-const { initAuth, requireApiAuth, requireSocketAuth, authRouter } = require('./middleware/auth');
+const { initAuth, getPlaintextPasswordWarning, requireApiAuth, requireSocketAuth, authRouter } = require('./middleware/auth');
 const { liveUpdatesMiddleware } = require('./helpers/liveUpdates');
 
 const app = express();
@@ -101,6 +101,13 @@ function start() {
   initAuth();
   initDb();
   initQueries();
+
+  // Logged after the DB is up so it also shows on the Admin > Logs page, not just the console.
+  const plaintextPasswordWarning = getPlaintextPasswordWarning();
+  if (plaintextPasswordWarning) {
+    require('./helpers/logger').error('auth', plaintextPasswordWarning);
+  }
+
   startPeriodicCheckpoint();
   startSimplefinScheduler(io);
   scanExtensions();

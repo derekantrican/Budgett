@@ -8,6 +8,10 @@ Budgett pulls in your real transactions, helps you categorize them (automaticall
 
 **[Try the live demo →](https://derekantrican.com/Budgett)** It runs entirely in your browser with made-up data (no server, no Plaid), and anything you change is saved only in your browser.
 
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=budgett)
+
+Don't want to host it at home? The button above deploys your own instance on [Railway](https://railway.com), with login turned on and a persistent database. See [docs/railway.md](docs/railway.md).
+
 ## Features
 
 - **Plaid-first transaction syncing** — incremental, cursor-based sync via Plaid's `transactions/sync` webhook
@@ -96,7 +100,7 @@ NODE_ENV=production node server/index.js
 
 This serves the built React app and the `/api/*` routes from a single Express process on one port (`5000`) — no separate client process to manage. Useful for deployment on a home server or Raspberry Pi behind a Cloudflare Tunnel: set `WEBHOOK_URL` in `.env` to your tunnel URL so Plaid can reach you.
 
-A `Dockerfile` and `docker-compose.yml` are also provided if you'd rather run it in a container. See [docs/running.md](docs/running.md) for more detail on the development and production setups.
+A `Dockerfile` and `docker-compose.yml` are also provided if you'd rather run it in a container. See [docs/running.md](docs/running.md) for more detail on the development and production setups. To run it on Railway instead, see [docs/railway.md](docs/railway.md).
 
 ### Basic authentication
 
@@ -106,6 +110,7 @@ Budgett can require a password (one shared password, no usernames) before anyone
 |---|---|
 | `REQUIRE_LOGIN` | `true` to require login. Default `false`, which leaves the app open and ignores the variables below. |
 | `LOGIN_PASSWORD_HASH` | bcrypt hash of the password. Generate it with `cd server && npm run hash-password`, and keep the single quotes it prints (the hash contains `$`). |
+| `LOGIN_PASSWORD` | The password in plain text, used only when `LOGIN_PASSWORD_HASH` is empty. A stopgap for first deploys on hosts like Railway: while it's in use, an error is logged on every start (console and Admin → Logs) until you replace it with `LOGIN_PASSWORD_HASH`. |
 | `LOGIN_EXPIRATION` | How long a login lasts, e.g. `5d`, `24h`, `30m`. Default `7d`. |
 | `API_KEY` | Lets other applications call the `/api` endpoints without logging in, by sending `X-API-Key: <key>` or `Authorization: Bearer <key>`. It only works for the API, never the UI. Optional. |
 | `SESSION_SECRET` | Signs login sessions. Set it to a long random string, or logins won't survive a server restart. |

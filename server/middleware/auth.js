@@ -40,6 +40,7 @@ const config = {
   expirationMs: null,
   apiKey: null,
   signingKey: null,
+  usingPlaintextPassword: false,
 };
 
 // Validates the env vars and fills in `config`. Throws (so startup fails loudly) on a
@@ -51,9 +52,22 @@ function initAuth() {
   }
 
   config.passwordHash = (process.env.LOGIN_PASSWORD_HASH || '').trim();
+  // What sessions are tied to (see signingKey below). A fresh bcrypt hash of LOGIN_PASSWORD has a
+  // new salt on every start, so for that case use the password itself to keep sessions stable.
+  let credential = config.passwordHash;
+  if (!config.passwordHash && process.env.LOGIN_PASSWORD) {
+    credential = process.env.LOGIN_PASSWORD;
+    // Plaintext fallback for hosted deploys (e.g. the Railway template), where asking the user to
+    // generate a bcrypt hash before they've deployed anything isn't practical. Hashed once here
+    // so the login path is identical either way.
+    // Discouraged long-term: server/index.js logs an error on every start while it's in use.
+    config.passwordHash = bcrypt.hashSync(process.env.LOGIN_PASSWORD, 12);
+    config.usingPlaintextPassword = true;
+  }
+
   if (!/^\$2[aby]\$\d{2}\$/.test(config.passwordHash)) {
-    throw new Error('REQUIRE_LOGIN is true but LOGIN_PASSWORD_HASH is missing or is not a bcrypt hash. '
-      + 'Generate one with: cd server && npm run hash-password');
+    throw new Error('REQUIRE_LOGIN is true but neither LOGIN_PASSWORD_HASH (a bcrypt hash) nor LOGIN_PASSWORD is set. '
+      + 'Generate a hash with: cd server && npm run hash-password');
   }
 
   const expiration = process.env.LOGIN_EXPIRATION || DEFAULT_EXPIRATION;
@@ -76,7 +90,7 @@ function initAuth() {
     secret = crypto.randomBytes(32).toString('hex');
   }
 
-  config.signingKey = crypto.createHash('sha256').update(`${secret}:${config.passwordHash}`).digest();
+  config.signingKey = crypto.createHash('sha256').update(`${secret}:${credential}`).digest();
 }
 
 function sign(data) {
@@ -224,8 +238,19 @@ router.post('/logout', (req, res) => {
   res.json({ success: true });
 });
 
+// Message for the startup error logged while LOGIN_PASSWORD (plaintext) is in use, or null.
+function getPlaintextPasswordWarning() {
+  if (!config.usingPlaintextPassword) {
+    return null;
+  }
+
+  return 'Login is using the plaintext LOGIN_PASSWORD variable. Replace it with LOGIN_PASSWORD_HASH '
+    + '(generate one with: cd server && npm run hash-password) and remove LOGIN_PASSWORD.';
+}
+
 module.exports = {
   initAuth,
+  getPlaintextPasswordWarning,
   requireApiAuth,
   requireSocketAuth,
   authRouter: router,
