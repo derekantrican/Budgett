@@ -38,6 +38,10 @@ function Settings() {
   const [dateFormat, setDateFormat] = useState('MMM D, YYYY');
   const [numberFormat, setNumberFormat] = useState('1,000.00');
   const [extensionsFolderPath, setExtensionsFolderPath] = useState('');
+  // The app settings as last loaded/saved, so the page can tell when there are unsaved changes
+  // (to show Save/Revert) and what Revert goes back to. Null until they've loaded.
+  const [savedSettings, setSavedSettings] = useState(null);
+  const [savingSettings, setSavingSettings] = useState(false);
   const [rescanning, setRescanning] = useState(false);
 
   // Edit institution modal
@@ -74,31 +78,52 @@ function Settings() {
   useEffect(() => {
     loadInstitutions();
     getSettings().then(s => {
-      if (s.date_format) {
-        setDateFormat(s.date_format);
-      }
-
-      if (s.webhook_url) {
-        setWebhookUrl(s.webhook_url);
-      }
-
-      if (s.base_url) {
-        setBaseUrl(s.base_url);
-      }
-
-      if (s.plaid_env) {
-        setPlaidEnv(s.plaid_env);
-      }
-
-      if (s.number_format) {
-        setNumberFormat(s.number_format);
-      }
-
-      if (s.extensions_folder_path) {
-        setExtensionsFolderPath(s.extensions_folder_path);
-      }
+      const loaded = {
+        date_format: s.date_format || 'MMM D, YYYY',
+        webhook_url: s.webhook_url || '',
+        base_url: s.base_url || '',
+        plaid_env: s.plaid_env || 'sandbox',
+        number_format: s.number_format || '1,000.00',
+        extensions_folder_path: s.extensions_folder_path || '',
+      };
+      applySettings(loaded);
+      setSavedSettings(loaded);
     });
   }, []);
+
+  const applySettings = (s) => {
+    setDateFormat(s.date_format);
+    setWebhookUrl(s.webhook_url);
+    setBaseUrl(s.base_url);
+    setPlaidEnv(s.plaid_env);
+    setNumberFormat(s.number_format);
+    setExtensionsFolderPath(s.extensions_folder_path);
+  };
+
+  const currentSettings = {
+    date_format: dateFormat,
+    webhook_url: webhookUrl,
+    base_url: baseUrl,
+    plaid_env: plaidEnv,
+    number_format: numberFormat,
+    extensions_folder_path: extensionsFolderPath,
+  };
+  const settingsDirty = savedSettings !== null
+    && Object.keys(currentSettings).some(key => currentSettings[key] !== savedSettings[key]);
+
+  const handleSaveSettings = async () => {
+    setSavingSettings(true);
+    try {
+      await updateSettings(currentSettings);
+      setSavedSettings(currentSettings);
+    }
+    catch (err) {
+      alert('Failed to save settings: ' + err.message);
+    }
+    finally {
+      setSavingSettings(false);
+    }
+  };
 
   const loadInstitutions = async () => {
     const data = await getInstitutions();
@@ -916,7 +941,20 @@ function Settings() {
       </Modal>
 
       {/* App Settings */}
-      <h4 className="mb-3">Settings</h4>
+      <div className="mb-3" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <h4 className="mb-0">Settings</h4>
+        {settingsDirty && (
+          <>
+            <span style={{ color: 'var(--text-secondary)', fontSize: '0.9em', marginLeft: 6 }}>Unsaved changes</span>
+            <Button size="sm" variant="primary" onClick={handleSaveSettings} disabled={savingSettings}>
+              {savingSettings ? 'Saving...' : 'Save'}
+            </Button>
+            <Button size="sm" variant="outline-light" onClick={() => applySettings(savedSettings)} disabled={savingSettings}>
+              Revert
+            </Button>
+          </>
+        )}
+      </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 30 }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'max-content auto', alignItems: 'center', gap: 10 }}>
           <div className="settings-label">Date Format:</div>
@@ -997,11 +1035,6 @@ function Settings() {
             />
             <span className="settings-label">Production</span>
           </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="settings-button" onClick={() => updateSettings({ date_format: dateFormat, webhook_url: webhookUrl, base_url: baseUrl, plaid_env: plaidEnv, number_format: numberFormat, extensions_folder_path: extensionsFolderPath })}>Save</button>
-          <button className="settings-button" style={{ background: 'var(--bg-tertiary)' }}>Revert</button>
         </div>
       </div>
 
