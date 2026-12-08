@@ -34,6 +34,7 @@ function Settings() {
   const [reauthInstitutionId, setReauthInstitutionId] = useState(null);
   const [webhookUrl, setWebhookUrl] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
+  const [envBaseUrl, setEnvBaseUrl] = useState(''); // BASE_URL from the server's environment, if set
   const [plaidEnv, setPlaidEnv] = useState('sandbox');
   const [dateFormat, setDateFormat] = useState('MMM D, YYYY');
   const [numberFormat, setNumberFormat] = useState('1,000.00');
@@ -88,6 +89,7 @@ function Settings() {
       };
       applySettings(loaded);
       setSavedSettings(loaded);
+      setEnvBaseUrl(s.env_base_url || '');
     });
   }, []);
 
@@ -977,8 +979,13 @@ function Settings() {
             className="settings-input"
             value={baseUrl}
             onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder="https://your-domain.com"
+            placeholder={envBaseUrl || 'https://your-domain.com'}
           />
+          {envBaseUrl && !baseUrl && (
+            <div style={{ gridColumn: 2, color: 'var(--text-secondary)', fontSize: '0.85em', marginTop: -4 }}>
+              From the BASE_URL environment variable. Enter a value here to override it.
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'max-content auto', alignItems: 'center', gap: 10 }}>

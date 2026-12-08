@@ -9,6 +9,12 @@ router.get('/', (req, res) => {
     settings[row.key] = row.value;
   }
 
+  // Read-only: the BASE_URL env var, so the Settings page can show what's in effect when the
+  // Base URL setting is empty (see helpers/baseUrl.js). Not stored, and PUT never writes it.
+  if (process.env.BASE_URL) {
+    settings.env_base_url = process.env.BASE_URL.replace(/\/+$/, '');
+  }
+
   res.json(settings);
 });
 
@@ -16,6 +22,10 @@ router.get('/', (req, res) => {
 router.put('/', (req, res) => {
   const updates = req.body;
   for (const [key, value] of Object.entries(updates)) {
+    if (key === 'env_base_url') {
+      continue;
+    }
+
     setSetting(key, String(value));
   }
 
