@@ -17,9 +17,10 @@ const bcrypt = require('bcryptjs');
 const COOKIE_NAME = 'budgett_session';
 const DEFAULT_EXPIRATION = '7d';
 
-// API paths reachable without a session/API key. Plaid can't authenticate to the webhook, and
-// the auth routes themselves obviously have to be reachable to log in.
-const PUBLIC_API_PATHS = ['/api/health', '/api/webhook', '/api/auth/'];
+// API paths reachable without a session/API key. Plaid can't authenticate to the webhook, the
+// auth routes themselves obviously have to be reachable to log in, and the SimpleFIN wake-up is
+// called by a cron with no secrets (it can only make a sync happen early; see its route).
+const PUBLIC_API_PATHS = ['/api/health', '/api/webhook', '/api/auth/', '/api/connectors/simplefin/wake'];
 
 const UNIT_MS = { s: 1000, m: 60 * 1000, h: 60 * 60 * 1000, d: 24 * 60 * 60 * 1000, w: 7 * 24 * 60 * 60 * 1000 };
 

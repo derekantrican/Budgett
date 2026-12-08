@@ -1,11 +1,14 @@
 // SimpleFIN-specific HTTP flows, mounted at /api/connectors/simplefin.
 const router = require('express').Router();
 const { createConnectorCredential, getConnectorCredentialsByProvider } = require('../../db/queries');
-const { syncCredential, listBanks, listPendingBanks, chooseBanks, disconnect } = require('./sync');
+const { syncCredential, syncDueCredentials, getDueCredentials, listBanks, listPendingBanks, chooseBanks, disconnect } = require('./sync');
 const logger = require('../../helpers/logger');
 const simplefin = require('.');
 
 const MIN_MANUAL_SYNC_GAP_MS = 15 * 60 * 1000; // manual syncs share Bridge's ~24/day quota
+const WAKE_MIN_AGE_MS = 60 * 60 * 1000; // a wake-up syncs anything not synced in the last hour
+const WAKE_MAX_JITTER_MS = 2 * 60 * 1000;
+let wakeSyncPending = false;
 
 // POST /api/connectors/simplefin/connections { setup_token }
 // One-time setup: claims the setup token for an access URL and stores it. Nothing is imported
@@ -91,6 +94,33 @@ router.post('/sync', async (req, res) => {
   }
 
   res.json({ results });
+});
+
+// POST /api/connectors/simplefin/wake - for hosts that sleep idle services (e.g. Railway's
+// serverless mode), where the hourly scheduler can't run. An external cron calls this to wake the
+// server, and it syncs every credential not synced in the last hour.
+//
+// Public (no login or API key) so the cron needs no secrets: the most a caller can do is make a
+// sync happen early, at most once an hour per credential. The sync starts after a random delay of
+// up to 2 minutes, because every deploy of the template shares the same cron schedule and Bridge
+// asks clients not to all fetch at the same moment. Railway can put a service back to sleep as
+// soon as 5 minutes after its last outbound traffic, so the delay has to stay well under that.
+router.post('/wake', (req, res) => {
+  const due = getDueCredentials(WAKE_MIN_AGE_MS).length;
+  if (due === 0 || wakeSyncPending) {
+    return res.json({ due, scheduled: false });
+  }
+
+  wakeSyncPending = true;
+  const delayMs = Math.round(Math.random() * WAKE_MAX_JITTER_MS);
+  setTimeout(() => {
+    syncDueCredentials(req.io, { minAgeMs: WAKE_MIN_AGE_MS })
+      .catch(err => logger.error('simplefin_sync_error', err.message))
+      .finally(() => { wakeSyncPending = false; });
+  }, delayMs);
+
+  logger.info('simplefin_wake', `Wake-up request: syncing ${due} SimpleFIN credential(s) in ${Math.round(delayMs / 1000)}s`);
+  res.status(202).json({ due, scheduled: true, delay_seconds: Math.round(delayMs / 1000) });
 });
 
 module.exports = { router };

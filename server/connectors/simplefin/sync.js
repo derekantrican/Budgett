@@ -302,12 +302,20 @@ function disconnect(credentialId, { deleteTransactions = false } = {}) {
   return { removedInstitutions: institutions.length };
 }
 
-const isDue = (credential, now = Date.now()) =>
-  !credential.last_synced_at
-  || now - new Date(`${credential.last_synced_at.replace(' ', 'T')}Z`).getTime() >= POLL_INTERVAL_HOURS * 60 * 60 * 1000;
+const POLL_INTERVAL_MS = POLL_INTERVAL_HOURS * 60 * 60 * 1000;
 
-async function syncDueCredentials(io) {
-  for (const credential of getConnectorCredentialsByProvider(simplefin.id).filter(c => isDue(c))) {
+// `minAgeMs` lets a caller treat a credential as due sooner than the normal poll interval (the
+// wake-up endpoint does, so a scheduled wake-up landing just before the 12h mark doesn't skip a
+// whole cycle).
+const isDue = (credential, now = Date.now(), minAgeMs = POLL_INTERVAL_MS) =>
+  !credential.last_synced_at
+  || now - new Date(`${credential.last_synced_at.replace(' ', 'T')}Z`).getTime() >= minAgeMs;
+
+const getDueCredentials = (minAgeMs = POLL_INTERVAL_MS) =>
+  getConnectorCredentialsByProvider(simplefin.id).filter(c => isDue(c, Date.now(), minAgeMs));
+
+async function syncDueCredentials(io, { minAgeMs = POLL_INTERVAL_MS } = {}) {
+  for (const credential of getDueCredentials(minAgeMs)) {
     try {
       await syncCredential(credential.id, io);
     }
@@ -328,5 +336,5 @@ function startScheduler(io) {
   }, (1 + Math.random() * 9) * 60 * 1000).unref();
 }
 
-module.exports = { syncCredential, syncDueCredentials, startScheduler, isDue, listBanks, listPendingBanks, chooseBanks,
+module.exports = { syncCredential, syncDueCredentials, getDueCredentials, startScheduler, isDue, listBanks, listPendingBanks, chooseBanks,
   disconnect };
