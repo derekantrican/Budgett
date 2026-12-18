@@ -11,7 +11,7 @@ const { updateInstitutionSyncState, markInstitutionSynced, createTransaction, ge
   getTransactionByExternalPendingId, softRemoveTransaction, restoreTransaction,
   createLog, createSplit, getAllRules, updateTransactionFromPending,
   updateTransactionProviderData, setTransactionPending, getAccountByExternalId,
-  findIncompleteMatches, linkIncompleteTransaction,
+  findIncompleteMatches, linkIncompleteTransaction, syncSoleSplitAmount,
   findFuzzyPendingMatch, promotePendingToPosted, unlinkExternalId,
   createAccount, updateAccountBalance, updateInstitutionStatus } = require('../db/queries');
 const { planSnapshotWindow, diffSnapshot } = require('./snapshot');
@@ -217,6 +217,7 @@ async function processAddedTransaction(txn, institution, io) {
       syncDisplayName(txn).displayName
     );
     createLog('info', 'pending_matched', `Pending→Posted: ${txn.merchant} (${formatAmount(txn.amount)})`);
+    syncSplitToNewAmount(matchedPending.id, txn.merchant, matchedPending.amount, txn.amount);
     await sendNotifications('sync_update', { message: `UPDATED (posted matched by pending id): ${escapeDiscordMarkdown(txn.merchant)}` });
     await dispatchExtensionEvent('sync_update', { message: `UPDATED (posted matched by pending id): ${txn.merchant}` });
     return;
@@ -254,6 +255,7 @@ async function processAddedTransaction(txn, institution, io) {
       promotePendingToPosted(txn.externalId, txn.amount, fuzzyMatch.id, fuzzyMatch.external_id, syncDisplayName(txn).displayName);
       createLog('info', 'fuzzy_pending_matched',
         `Posted txn matched pending #${fuzzyMatch.id} (${fuzzyMatch.merchant}): external id ${fuzzyMatch.external_id} → ${txn.externalId}, amount ${fuzzyMatch.amount} → ${txn.amount}`);
+      syncSplitToNewAmount(fuzzyMatch.id, fuzzyMatch.merchant, fuzzyMatch.amount, txn.amount);
       await sendNotifications('sync_update', { message: `UPDATED (fuzzy matched pending): ${escapeDiscordMarkdown(txn.merchant)} → ${escapeDiscordMarkdown(fuzzyMatch.merchant)}` });
       await dispatchExtensionEvent('sync_update', { message: `UPDATED (fuzzy matched pending): ${txn.merchant} → ${fuzzyMatch.merchant}` });
       return;
@@ -385,6 +387,15 @@ async function processModifiedTransaction(txn) {
   }
 
   createLog('info', 'transaction_modified', `Modified: ${txn.merchant} (${formatAmount(txn.amount)})`);
+  syncSplitToNewAmount(existing.id, existing.merchant, existing.amount, txn.amount);
+}
+
+// Carry a provider amount change into the transaction's lone split (see syncSoleSplitAmount)
+function syncSplitToNewAmount(txnId, merchant, previousAmount, newAmount) {
+  if (syncSoleSplitAmount(txnId, previousAmount, newAmount)) {
+    createLog('info', 'split_amount_synced',
+      `Split for ${merchant} (#${txnId}) updated to match new amount: ${formatAmount(previousAmount)} → ${formatAmount(newAmount)}`);
+  }
 }
 
 async function processRemovedTransaction(txn) {

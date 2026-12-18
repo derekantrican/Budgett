@@ -284,7 +284,10 @@ router.put('/:id/splits', (req, res) => {
 // PUT /api/transactions/:id (update transaction fields + optionally assign category)
 router.put('/:id', (req, res) => {
   const { id } = req.params;
-  const { merchant, notes, account_id, category_id, date, is_hidden } = req.body;
+  // match_split_amount: set the transaction's only split to the transaction amount (used by
+  // Incomplete Transactions to fix splits left stale when a pending charge posted for a
+  // different amount). Ignored when the transaction has more than one split.
+  const { merchant, notes, account_id, category_id, date, is_hidden, match_split_amount } = req.body;
   const { run, createSplit, get: getOne } = require('../db/queries');
 
   const previousMerchant = merchant !== undefined ? getOne('SELECT merchant FROM transactions WHERE id = ?', [id])?.merchant : null;
@@ -340,6 +343,15 @@ router.put('/:id', (req, res) => {
         splitParams.push(existing[0].id);
         run(`UPDATE transaction_splits SET ${splitUpdates.join(', ')} WHERE id = ?`, splitParams);
       }
+    }
+  }
+
+  if (match_split_amount) {
+    const { all: allFn } = require('../db/queries');
+    const splits = allFn('SELECT id FROM transaction_splits WHERE transaction_id = ?', [id]);
+    if (splits.length === 1) {
+      run(`UPDATE transaction_splits SET amount = (SELECT amount FROM transactions WHERE id = ?),
+           amount_formula = NULL, updated_at = datetime('now') WHERE id = ?`, [id, splits[0].id]);
     }
   }
 

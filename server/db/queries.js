@@ -229,8 +229,17 @@ const restoreTransaction = (externalId) => {
 // splits has a null category_id (e.g. after a category is deleted via the "disassociate"
 // option). The display subqueries below prefer that null-category split, when one exists,
 // over an already-categorized sibling split, so "Fix" shows/edits the actual problem split.
+//
+// split_mismatch flags a transaction whose splits don't add up to its amount. The usual cause
+// is a pending charge that was categorized and then posted for a different amount (e.g. a
+// restaurant tip): pending→posted promotion updates the transaction amount but not its splits.
+const SPLIT_MISMATCH_SQL = `(SELECT ABS(SUM(ts.amount) - t.amount) >= 0.005
+       FROM transaction_splits ts WHERE ts.transaction_id = t.id HAVING COUNT(*) > 0)`;
 const getIncompleteTransactions = () =>
   all(`SELECT t.*, COALESCE(a.display_name, a.name) as account_name,
+       (SELECT COUNT(*) FROM transaction_splits ts2 WHERE ts2.transaction_id = t.id) as split_count,
+       (SELECT ROUND(SUM(ts2.amount), 2) FROM transaction_splits ts2 WHERE ts2.transaction_id = t.id) as split_total,
+       COALESCE(${SPLIT_MISMATCH_SQL}, 0) as split_mismatch,
        (SELECT ts2.category_id FROM transaction_splits ts2 WHERE ts2.transaction_id = t.id
           ORDER BY (ts2.category_id IS NULL) DESC LIMIT 1) as split_category_id,
        (SELECT c.name FROM transaction_splits ts2 LEFT JOIN categories c ON ts2.category_id = c.id
@@ -250,6 +259,7 @@ const getIncompleteTransactions = () =>
        OR t.account_id IS NULL
        OR NOT EXISTS (SELECT 1 FROM transaction_splits ts WHERE ts.transaction_id = t.id)
        OR EXISTS (SELECT 1 FROM transaction_splits ts WHERE ts.transaction_id = t.id AND ts.category_id IS NULL)
+       OR COALESCE(${SPLIT_MISMATCH_SQL}, 0) = 1
      )
      AND (
        t.external_id IS NULL
@@ -369,6 +379,22 @@ const promotePendingToPosted = (newExternalId, amount, id, previousExternalId, m
   run(`UPDATE transactions SET external_id = ?, external_pending_id = ?, amount = ?, is_pending = 0,
        ${SYNC_MERCHANT}, updated_at = datetime('now') WHERE id = ?`,
   [newExternalId, previousExternalId, amount, merchant, merchant, id]);
+
+// When the provider changes a transaction's amount (most often a pending charge posting with a
+// tip added), carry the change into its split, but only when there's exactly one split and it
+// still holds the old amount with no formula. Anything else (several splits, a formula, an
+// amount the user typed) needs a person to decide, and Incomplete Transactions flags it.
+// Returns true if the split was updated.
+const syncSoleSplitAmount = (txnId, previousAmount, newAmount) => {
+  if (previousAmount == null || Math.abs(previousAmount - newAmount) < 0.005) {
+    return false;
+  }
+
+  return run(`UPDATE transaction_splits SET amount = ?, updated_at = datetime('now')
+       WHERE transaction_id = ? AND amount_formula IS NULL AND ABS(amount - ?) < 0.005
+         AND (SELECT COUNT(*) FROM transaction_splits WHERE transaction_id = ?) = 1`,
+  [newAmount, txnId, previousAmount, txnId]).changes > 0;
+};
 
 // Strip external_id from a transaction (demotes to incomplete, preserves user data)
 const unlinkExternalId = (id) =>
@@ -691,7 +717,7 @@ module.exports = {
   softRemoveTransaction, restoreTransaction,
   getIncompleteTransactions, getMoneyMovement, updateTransactionFromPending, updateTransactionProviderData,
   setTransactionPending, getLinkedTransactionsForAccounts, getOldestPendingDate,
-  findIncompleteMatches, linkIncompleteTransaction,
+  findIncompleteMatches, linkIncompleteTransaction, syncSoleSplitAmount,
   findFuzzyPendingMatch, promotePendingToPosted, unlinkExternalId,
   // Splits
   createSplit, getSplitsByTransaction, deleteSplitsByTransaction, deleteTransaction,

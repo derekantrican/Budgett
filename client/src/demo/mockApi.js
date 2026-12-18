@@ -370,7 +370,7 @@ route('GET', '/transactions/:id', ({ params }) => {
 });
 
 route('PUT', '/transactions/:id', ({ params, body }) => {
-  const { merchant, notes, account_id, category_id, date, is_hidden } = body;
+  const { merchant, notes, account_id, category_id, date, is_hidden, match_split_amount } = body;
   const txn = findById('transactions', params.id);
   if (!txn) {
     throw httpError('Transaction not found');
@@ -413,6 +413,13 @@ route('PUT', '/transactions/:id', ({ params, body }) => {
       }
 
       touch(existing[0], splitUpdates);
+    }
+  }
+
+  if (match_split_amount) {
+    const splits = splitsFor(txn.id);
+    if (splits.length === 1) {
+      touch(splits[0], { amount: txn.amount, amount_formula: null });
     }
   }
 
@@ -701,8 +708,12 @@ route('GET', '/admin/incomplete-transactions', () => db.transactions
     const splits = splitsFor(t.id);
     // Prefer the uncategorized split, when there is one, so "Fix" targets the actual problem
     const shown = [...splits].sort((a, b) => (b.category_id == null) - (a.category_id == null))[0];
+    const splitTotal = Math.round(splits.reduce((sum, s) => sum + s.amount, 0) * 100) / 100;
     return {
       ...t,
+      split_count: splits.length,
+      split_total: splits.length ? splitTotal : null,
+      split_mismatch: splits.length && Math.abs(splitTotal - t.amount) >= 0.005 ? 1 : 0,
       account_name: accountName(t.account_id),
       split_category_id: shown?.category_id ?? null,
       category_name: categoryName(shown?.category_id),
@@ -713,7 +724,7 @@ route('GET', '/admin/incomplete-transactions', () => db.transactions
       missing_category: splits.length === 0 || splits.some(s => s.category_id == null) ? 1 : 0,
     };
   })
-  .filter(t => (t.missing_external_id || t.missing_merchant || t.missing_account || t.missing_category)
+  .filter(t => (t.missing_external_id || t.missing_merchant || t.missing_account || t.missing_category || t.split_mismatch)
     && (!t.external_id || !isAccountHidden(t.account_id)))
   .sort(byDateDesc));
 

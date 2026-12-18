@@ -59,7 +59,9 @@ function IncompleteTransactions() {
       merchant: txn.merchant || '',
       notes: txn.notes || '',
       category_id: txn.split_category_id || '',
-      account_id: txn.account_id || ''
+      account_id: txn.account_id || '',
+      // A lone split can be fixed in place; multiple splits need a decision about which to change
+      match_split_amount: !!(txn.split_mismatch && txn.split_count === 1)
     });
   };
 
@@ -161,6 +163,14 @@ function IncompleteTransactions() {
       badges.push(<Badge key="pid" bg="secondary" className="me-1">Not linked to bank</Badge>);
     }
 
+    if (txn.split_mismatch) {
+      badges.push(
+        <Badge key="split" bg="danger" className="me-1" title={`Splits total ${fmt(txn.split_total)}, transaction is ${fmt(txn.amount)}`}>
+          Splits ≠ amount
+        </Badge>
+      );
+    }
+
     return badges;
   };
 
@@ -232,6 +242,23 @@ function IncompleteTransactions() {
                 {editTxn.date} &bull; {fmt(editTxn.amount)}
                 {editTxn.external_id && <> &bull; <code>{editTxn.external_id.substring(0, 20)}...</code></>}
               </div>
+              {editTxn.split_mismatch ? (
+                <div className="mb-3 p-2" style={{ background: 'rgba(220, 53, 69, 0.15)', borderRadius: 6, fontSize: '0.9em' }}>
+                  {editTxn.split_count === 1 ? 'The split totals' : `The ${editTxn.split_count} splits total`} <strong>{fmt(editTxn.split_total)}</strong>,
+                  but the transaction is <strong>{fmt(editTxn.amount)}</strong> (off by {fmt(editTxn.amount - editTxn.split_total)}).
+                  {editTxn.split_count === 1 ? (
+                    <Form.Check
+                      className="mt-2"
+                      id="match-split-amount"
+                      label={`Change the split to ${fmt(editTxn.amount)}`}
+                      checked={!!form.match_split_amount}
+                      onChange={(e) => setForm({ ...form, match_split_amount: e.target.checked })}
+                    />
+                  ) : (
+                    <div className="mt-1" style={{ color: 'var(--text-secondary)' }}>Edit the splits on the Transactions page to fix this.</div>
+                  )}
+                </div>
+              ) : null}
               <Form.Group className="mb-3">
                 <Form.Label>Merchant</Form.Label>
                 <Form.Control
